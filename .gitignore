@@ -7,3 +7,5 @@ sdk/dist
 ansible/inventory.yaml
 /build
 */.vite
+**/node_modules/
+.envrc

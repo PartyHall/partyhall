@@ -17,7 +17,7 @@
 
     - name: 'Install some softwares'
       apt:
-        name: ['zip', 'unzip', 'sqlite3', 'vim', 'sudo', 'ffmpeg', 'pipewire-audio', 'pulseaudio-utils', 'plymouth', 'plymouth-themes']
+        name: ['zip', 'unzip', 'sqlite3', 'vim', 'sudo', 'ffmpeg', 'pipewire-audio', 'pulseaudio-utils', 'zam-plugins', 'plymouth', 'plymouth-themes']
 
     - name: 'Make users passwordless for sudo in group wheel'
       lineinfile:

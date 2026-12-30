@@ -18,13 +18,13 @@ export default function SoundCard({ mercureDevices }: { mercureDevices: AudioDev
     const [sourceId, setSourceId] = useState<number>(devices?.defaultSource?.id || 0);
 
     const updateSink = async (sinkId: number) => {
-        await api.settings.setAudioDevices(sinkId, sourceId);
+        await api.settings.setAudioDevices(sourceId, sinkId);
 
         setSinkId(sinkId);
     };
 
     const updateSource = async (sourceId: number) => {
-        await api.settings.setAudioDevices(sinkId, sourceId);
+        await api.settings.setAudioDevices(sourceId, sinkId);
 
         setSourceId(sinkId);
     };

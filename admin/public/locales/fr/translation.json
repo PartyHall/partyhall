@@ -179,7 +179,14 @@
             "input_device": "Microphone",
             "output_device": "Haut-parleurs",
             "volume_input": "Volume micros",
-            "volume_output": "Volume haut-parleurs"
+            "volume_output": "Volume haut-parleurs",
+            "retry": "Réessayer",
+            "errors": {
+                "load": "Impossible de charger les périphériques audio",
+                "devices": "Impossible de changer les périphériques audio",
+                "volume": "Impossible de modifier le volume",
+                "unknown": "Une erreur inattendue est survenue. Veuillez réessayer."
+            }
         },
         "webcam": {
             "title": "Webcam",

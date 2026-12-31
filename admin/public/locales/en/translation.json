@@ -179,7 +179,14 @@
             "input_device": "Microphone",
             "output_device": "Speakers",
             "volume_input": "Microphones volume",
-            "volume_output": "Speakers volume"
+            "volume_output": "Speakers volume",
+            "retry": "Retry",
+            "errors": {
+                "load": "Unable to load audio devices",
+                "devices": "Unable to change audio devices",
+                "volume": "Unable to change the volume",
+                "unknown": "An unexpected error occurred. Please try again."
+            }
         },
         "webcam": {
             "title": "Webcam",

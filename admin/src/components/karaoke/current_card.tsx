@@ -1,6 +1,6 @@
 import '../../assets/css/song_card.scss';
 import { Button, Card, Flex, Popconfirm, Tooltip, Typography } from 'antd';
-import { IconPlayerPause, IconPlayerPlay, IconVolume, IconX } from '@tabler/icons-react';
+import { IconPlayerPause, IconPlayerPlay, IconRecordMail, IconVolume, IconX } from '@tabler/icons-react';
 import Image from '../image';
 import TextSlider from '../text_slider';
 import VolumeSlider from './volume_slider';
@@ -120,9 +120,9 @@ export default function CurrentCard({ className }: Props) {
                 />
 
                 <VolumeSlider type="instrumental" icon={<IconVolume size={20} />} tooltip={t('volume')} />
-                {/*karaoke.current.song.has_vocals && (
+                {karaoke.current.song.has_vocals && (
                     <VolumeSlider type="vocals" icon={<IconRecordMail size={20} />} tooltip={t('voices')} />
-                )*/}
+                )}
             </Flex>
         </Card>
     );

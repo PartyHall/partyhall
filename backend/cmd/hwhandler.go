@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"runtime"
 	"syscall"
 
 	"github.com/partyhall/partyhall/hwhandler"
@@ -29,13 +28,8 @@ var hwHandlerCmd = &cobra.Command{
 
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-		go func() {
-			<-c
-			os.Exit(1)
-		}()
 
-		for {
-			runtime.Gosched()
-		}
+		<-c
+		os.Exit(1)
 	},
 }

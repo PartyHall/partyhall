@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { PhSongSession } from '@partyhall/sdk';
-import { TimingObject } from 'timing-object';
-import { setTimingsrc } from 'timingsrc';
+import { useVocalsSync } from './use_vocals_sync';
 
 type Props = {
     session: PhSongSession;
@@ -12,63 +11,11 @@ type Props = {
     onEnded: () => Promise<void>;
 };
 
-/**
- * Meh, sync is ugly but we'll see if it works
- * i dont like this
- */
-
 export default function VideoPlayer({ session, isPlaying, volumeInstru, volumeVocals, onProgress, onEnded }: Props) {
     const videoRef = useRef<HTMLVideoElement | null>(null);
-    // const vocalsRef = useRef<HTMLAudioElement | null>(null);
-    const timingObjectRef = useRef<any | null>(null);
-    const cleanupRef = useRef<{ video?: () => void; vocals?: () => void }>({});
+    const vocalsRef = useRef<HTMLAudioElement | null>(null);
 
-    useEffect(() => {
-        timingObjectRef.current = new TimingObject();
-
-        return () => {
-            if (cleanupRef.current.video) cleanupRef.current.video();
-            // if (cleanupRef.current.vocals) cleanupRef.current.vocals();
-        };
-    }, []);
-
-    useEffect(() => {
-        if (!videoRef.current || !timingObjectRef.current) {
-            return;
-        }
-
-        cleanupRef.current.video = setTimingsrc(videoRef.current, timingObjectRef.current);
-
-        /*
-        if (vocalsRef.current) {
-            cleanupRef.current.vocals = setTimingsrc(vocalsRef.current, timingObjectRef.current);
-        }
-        */
-
-        return () => {
-            if (cleanupRef.current.video) {
-                cleanupRef.current.video();
-            }
-
-            /*
-            if (cleanupRef.current.vocals) {
-                cleanupRef.current.vocals();
-            }
-                */
-        };
-    }, []);
-
-    useEffect(() => {
-        if (!timingObjectRef.current) {
-            return;
-        }
-
-        if (isPlaying) {
-            timingObjectRef.current.update({ velocity: 1.0 });
-        } else {
-            timingObjectRef.current.update({ velocity: 0.0 });
-        }
-    }, [isPlaying]);
+    useVocalsSync(videoRef, vocalsRef, isPlaying, session.song.has_vocals, session.id);
 
     useEffect(() => {
         if (!videoRef.current) {
@@ -76,12 +23,11 @@ export default function VideoPlayer({ session, isPlaying, volumeInstru, volumeVo
         }
 
         videoRef.current.volume = volumeInstru / 100;
-        /*
+
         if (vocalsRef.current) {
             vocalsRef.current.volume = volumeVocals / 100;
         }
-        */
-    }, [volumeInstru, volumeVocals]);
+    }, [volumeInstru, volumeVocals, session.id]);
 
     return (
         <>
@@ -94,7 +40,7 @@ export default function VideoPlayer({ session, isPlaying, volumeInstru, volumeVo
                     await onProgress(Math.floor(video.currentTime));
                 }}
             />
-            {/*session.song.has_vocals && <audio src={session.song.getVocalsUrl()} ref={vocalsRef} />*/}
+            {session.song.has_vocals && <audio preload="auto" src={session.song.getVocalsUrl()} ref={vocalsRef} />}
         </>
     );
 }

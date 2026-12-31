@@ -1,12 +1,15 @@
 package os_mgmt
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/partyhall/partyhall/log"
 	"github.com/partyhall/partyhall/models"
@@ -17,13 +20,29 @@ type pwConnection struct {
 	input  int
 }
 
-func pwCommand(name string, args ...string) error {
-	output, err := exec.Command(name, args...).CombinedOutput()
+func pwOutput(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, name, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+
+		return nil, fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 
-	return nil
+	return output, nil
+}
+
+func pwCommand(name string, args ...string) error {
+	_, err := pwOutput(name, args...)
+
+	return err
 }
 
 func (c pwConnection) connect() error {
@@ -67,7 +86,7 @@ func deviceByID(devices []models.PwDevice, id int, kind string) (*models.PwDevic
 
 // Validate the complete routing plan before removing any existing link.
 // The virtual processing chain only supports two microphone inputs.
-func karaokeConnections(devices *models.PwDevices, source, sink *models.PwDevice) ([]pwConnection, error) {
+func karaokeConnections(devices *models.PwDevices, source, sink *models.PwDevice, warnIgnoredChannels bool) ([]pwConnection, error) {
 	connections := []pwConnection{}
 	if source == nil || sink == nil {
 		return connections, nil
@@ -80,7 +99,10 @@ func karaokeConnections(devices *models.PwDevices, source, sink *models.PwDevice
 
 		channel := karaokeChannel(port.Channel)
 		if channel == "" {
-			log.Warn("Ignoring unsupported microphone channel", "device", source.Name, "channel", port.Channel)
+			if warnIgnoredChannels {
+				log.Warn("Ignoring unsupported microphone channel", "device", source.Name, "channel", port.Channel)
+			}
+
 			continue
 		}
 
@@ -107,7 +129,10 @@ func karaokeConnections(devices *models.PwDevices, source, sink *models.PwDevice
 
 		channel := karaokeChannel(port.Channel)
 		if channel == "" {
-			log.Warn("Ignoring unsupported speaker channel", "device", sink.Name, "channel", port.Channel)
+			if warnIgnoredChannels {
+				log.Warn("Ignoring unsupported speaker channel", "device", sink.Name, "channel", port.Channel)
+			}
+
 			continue
 		}
 
@@ -261,7 +286,7 @@ func SetAudioDevices(sourceID, sinkID int) (*models.PwDevices, error) {
 	if err != nil {
 		return nil, err
 	}
-	previous, err := devicesFromObjects(objects)
+	previous, err := devicesFromObjects(objects, true)
 	if err != nil {
 		return nil, err
 	}
@@ -282,13 +307,33 @@ func SetAudioDevices(sourceID, sinkID int) (*models.PwDevices, error) {
 	if err != nil {
 		return nil, err
 	}
-	connections, err := karaokeConnections(previous, source, sink)
+	connections, err := karaokeConnections(previous, source, sink, true)
 	if err != nil {
 		return nil, err
 	}
+
+	// A user may reconnect devices before the periodic recovery check runs.
+	// Preserve the cached microphone level on a newly created virtual input.
+	previousInput := previous.KaraokeSink
+	inputChanged := audioRecovery.inputVolumeKnown &&
+		audioNodeIdentity(objects, previousInput.ID) != audioRecovery.inputIdentity
+	restoreInput := func() error {
+		if inputChanged {
+			return restoreVolume(previousInput)
+		}
+
+		return nil
+	}
+	if inputChanged {
+		err = setVolume(&previous.KaraokeSink, audioRecovery.inputVolume)
+		if err != nil {
+			return nil, errors.Join(err, restoreInput())
+		}
+	}
+
 	rollbackLinks, err := replaceKaraokeLinks(previous.Links, connections)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, restoreInput())
 	}
 
 	previousSource := *source
@@ -299,7 +344,7 @@ func SetAudioDevices(sourceID, sinkID int) (*models.PwDevices, error) {
 			volumeErr = restoreVolume(previousSource)
 		}
 
-		return errors.Join(cause, volumeErr, restoreAudioDefaults(defaults), rollbackLinks())
+		return errors.Join(cause, volumeErr, restoreAudioDefaults(defaults), rollbackLinks(), restoreInput())
 	}
 
 	for _, id := range []int{sourceID, sinkID} {
@@ -320,6 +365,10 @@ func SetAudioDevices(sourceID, sinkID int) (*models.PwDevices, error) {
 	if err != nil {
 		return nil, rollback(err)
 	}
+
+	audioRecovery.sourceName = source.Name
+	audioRecovery.sinkName = sink.Name
+	audioRecovery.sourceIdentity = audioNodeIdentity(objects, source.ID)
 
 	return devices, nil
 }
@@ -345,7 +394,7 @@ func LinkDevice(source, sink *models.PwDevice) error {
 		}
 	}
 
-	connections, err := karaokeConnections(devices, source, sink)
+	connections, err := karaokeConnections(devices, source, sink, true)
 	if err != nil {
 		return err
 	}

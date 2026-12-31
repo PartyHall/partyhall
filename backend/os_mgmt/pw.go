@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,8 +49,7 @@ var pipewireMu sync.Mutex
 // people with more input can enjoy this feature too
 
 func GetVolume(d *models.PwDevice) error {
-	cmd := exec.Command("wpctl", "get-volume", fmt.Sprintf("%v", d.ID))
-	output, err := cmd.Output()
+	output, err := pwOutput("wpctl", "get-volume", strconv.Itoa(d.ID))
 	if err != nil {
 		return err
 	}
@@ -92,12 +90,11 @@ func getDevices() (*models.PwDevices, error) {
 		return nil, err
 	}
 
-	return devicesFromObjects(objects)
+	return devicesFromObjects(objects, true)
 }
 
 func dumpPipeWireObjects() ([]models.PipeWireObject, error) {
-	cmd := exec.Command("pw-dump")
-	output, err := cmd.Output()
+	output, err := pwOutput("pw-dump")
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +108,7 @@ func dumpPipeWireObjects() ([]models.PipeWireObject, error) {
 	return objects, nil
 }
 
-func devicesFromObjects(objects []models.PipeWireObject) (*models.PwDevices, error) {
+func devicesFromObjects(objects []models.PipeWireObject, withVolumes bool) (*models.PwDevices, error) {
 	portsByNode := findPortsByNode(objects)
 
 	defaultSink, defaultSource := findDefaults(objects)
@@ -151,9 +148,11 @@ func devicesFromObjects(objects []models.PipeWireObject) (*models.PwDevices, err
 			Ports:       ports,
 		}
 
-		err := GetVolume(&device)
-		if err != nil {
-			return nil, err
+		if withVolumes {
+			err := GetVolume(&device)
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		if device.Name == "Karaoke_Output" {
@@ -176,7 +175,7 @@ func devicesFromObjects(objects []models.PipeWireObject) (*models.PwDevices, err
 	}
 
 	if karaokeSinkDevice == nil || karaokeSourceDevice == nil {
-		return nil, errors.New("pipewire is not setup properly! No KaraokeLoopback interface")
+		return nil, errors.New("PipeWire karaoke input/output interfaces are unavailable")
 	}
 
 	links := findLinks(
@@ -286,6 +285,11 @@ func SetAudioDeviceVolume(deviceID, volume int) (*models.PwDevices, error) {
 	devices, err = getDevices()
 	if err != nil {
 		return nil, errors.Join(err, restoreVolume(previous))
+	}
+
+	if deviceID == devices.KaraokeSink.ID {
+		audioRecovery.inputVolume = devices.KaraokeSink.Volume
+		audioRecovery.inputVolumeKnown = true
 	}
 
 	return devices, nil

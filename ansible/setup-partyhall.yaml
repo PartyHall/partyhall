@@ -84,10 +84,11 @@
         enabled: yes
         scope: 'user'
       loop:
+        - 'pipewire'
+        - 'wireplumber'
+        - 'pipewire-pulse'
         - 'partyhall'
         - 'hardware_handler'
-        - 'pipewire'
-        - 'pipewire-pulse'
 
     - name: 'Initializing with the admin account'
       command: 'partyhall user create-admin --username "{{partyhall_admin_username}}" --password "{{partyhall_admin_password}}" --name "{{partyhall_admin_fullname}}"'

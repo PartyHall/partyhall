@@ -86,6 +86,7 @@ type PipeWireObject struct {
 	Metadata []PipeWireMetadata     `json:"metadata"`
 	Props    map[string]interface{} `json:"props"`
 	Info     struct {
+		Cookie uint32                 `json:"cookie"`
 		Props  map[string]interface{} `json:"props"`
 		Params struct {
 			Props []map[string]interface{} `json:"Props"`

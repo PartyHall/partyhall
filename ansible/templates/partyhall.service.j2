@@ -4,6 +4,8 @@
 
 [Unit]
 Description=PartyHall service
+Wants=pipewire.service wireplumber.service
+After=pipewire.service wireplumber.service
 
 [Service]
 Type=notify

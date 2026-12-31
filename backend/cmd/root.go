@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io"
@@ -253,6 +254,15 @@ var rootCmd = &cobra.Command{
 		log.Info("Now listening...", "addr", config.GET.ListeningAddr)
 
 		cron.RunCron()
+
+		audioCtx, cancelAudio := context.WithCancel(cmd.Context())
+		defer cancelAudio()
+		go os_mgmt.MaintainAudioRouting(audioCtx, func(devices *models.PwDevices) {
+			err := mercure_client.CLIENT.SendAudioDevices(devices)
+			if err != nil {
+				log.LOG.Warnw("Failed to publish restored audio devices", "err", err)
+			}
+		})
 
 		sent, err := daemon.SdNotify(false, "READY=1")
 		if err != nil {

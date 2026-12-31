@@ -19,10 +19,13 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 
-	"github.com/partyhall/partyhall/log"
 	"github.com/partyhall/partyhall/models"
 )
+
+// Serialize PartyHall's audio operations, including snapshots and rollback.
+var pipewireMu sync.Mutex
 
 /**
  * The Pipewire module relies on a specially
@@ -77,6 +80,22 @@ func GetVolume(d *models.PwDevice) error {
  * but meh
  */
 func GetDevices() (*models.PwDevices, error) {
+	pipewireMu.Lock()
+	defer pipewireMu.Unlock()
+
+	return getDevices()
+}
+
+func getDevices() (*models.PwDevices, error) {
+	objects, err := dumpPipeWireObjects()
+	if err != nil {
+		return nil, err
+	}
+
+	return devicesFromObjects(objects)
+}
+
+func dumpPipeWireObjects() ([]models.PipeWireObject, error) {
 	cmd := exec.Command("pw-dump")
 	output, err := cmd.Output()
 	if err != nil {
@@ -84,10 +103,15 @@ func GetDevices() (*models.PwDevices, error) {
 	}
 
 	var objects []models.PipeWireObject
-	if err := json.Unmarshal(output, &objects); err != nil {
+	err = json.Unmarshal(output, &objects)
+	if err != nil {
 		return nil, err
 	}
 
+	return objects, nil
+}
+
+func devicesFromObjects(objects []models.PipeWireObject) (*models.PwDevices, error) {
 	portsByNode := findPortsByNode(objects)
 
 	defaultSink, defaultSource := findDefaults(objects)
@@ -98,7 +122,8 @@ func GetDevices() (*models.PwDevices, error) {
 	var defaultSourceDevice *models.PwDevice = nil
 	var defaultSinkDevice *models.PwDevice = nil
 
-	var sources, sinks []models.PwDevice
+	sources := []models.PwDevice{}
+	sinks := []models.PwDevice{}
 	for _, obj := range objects {
 		props := obj.Info.Props
 		if props == nil {
@@ -113,12 +138,17 @@ func GetDevices() (*models.PwDevices, error) {
 		name, _ := props["node.name"].(string)
 		description, _ := props["node.description"].(string)
 
+		ports := portsByNode[obj.ID]
+		if ports == nil {
+			ports = []models.PwPort{}
+		}
+
 		device := models.PwDevice{
 			ID:          obj.ID,
 			Name:        name,
 			Description: description,
 			Class:       class,
-			Ports:       portsByNode[obj.ID],
+			Ports:       ports,
 		}
 
 		err := GetVolume(&device)
@@ -167,6 +197,13 @@ func GetDevices() (*models.PwDevices, error) {
 }
 
 func SetVolume(d *models.PwDevice, vol float64) error {
+	pipewireMu.Lock()
+	defer pipewireMu.Unlock()
+
+	return setVolume(d, vol)
+}
+
+func setVolume(d *models.PwDevice, vol float64) error {
 	cmd := exec.Command(
 		"wpctl",
 		"set-volume",
@@ -174,140 +211,12 @@ func SetVolume(d *models.PwDevice, vol float64) error {
 		fmt.Sprintf("%v", vol),
 	)
 
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if err != nil {
 		return err
 	}
 
 	d.Volume = vol
-
-	return nil
-}
-
-func SetDefaultDevices(source int, sink int) error {
-	for _, i := range []int{source, sink} {
-		err := exec.Command(
-			"wpctl",
-			"set-default",
-			fmt.Sprintf("%v", i),
-		).Run()
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func unlinkDevices() error {
-	devices, err := GetDevices()
-	if err != nil {
-		return err
-	}
-
-	for _, l := range devices.Links {
-		log.Info("Unlinking Pipewire link", "linkID", l.ID)
-		err = exec.Command("pw-link", "-d", fmt.Sprintf("%v", l.ID)).Run()
-		if err != nil {
-			log.Error("Failed to unlink pipewire link", "linkID", l.ID, "err", err)
-			return err
-		}
-	}
-
-	return nil
-}
-
-func pwLink(source, dest string) error {
-	cmd := exec.Command("pw-link", source, dest)
-
-	return cmd.Run()
-}
-
-/**
- * When the frontend changes the device, it should
- * call this method to update the links in PW
- *
- * It should also be called on first startup
- * with the previously selected devices
- * so that after a restart the config is kept
- * (store in DB in the state table)
- *
- * @TODO This method should also
- * set the volume for both source and sink to 1.0
- * and the end user will control the volume through
- * the Karaoke_Loopback device
- * Err maybe not, need to think about this
- * this will mess up the spotify client
- **/
-
-func LinkDevice(source, sink *models.PwDevice) error {
-	err := unlinkDevices()
-	if err != nil {
-		return err
-	}
-
-	// If we have no source or no sink, this means we just want to unlink
-	if source == nil || sink == nil {
-		return nil
-	}
-
-	for _, p := range source.Ports {
-		fullName := fmt.Sprintf("%v:%v", source.Name, p.Name)
-		dest := "Karaoke_Input:playback_"
-
-		if p.Channel == "FL" || p.Channel == "RL" {
-			dest += "FL"
-		} else if p.Channel == "FR" || p.Channel == "RR" {
-			dest += "FR"
-		} else {
-			log.Error("Unknown channel for soundcard (source), a fix need to be implemented in PartyHall", "channel", p.Channel)
-			continue
-		}
-
-		log.Info("Linking Pipewire devices", "source", fullName, "dest", dest)
-		err = pwLink(fullName, dest)
-		if err != nil {
-			log.Error("Failed to link pipewire devices", "source", fullName, "dest", dest, "err", err)
-			continue
-		}
-	}
-
-	linked := false
-	for _, p := range sink.Ports {
-		if strings.HasPrefix(p.Name, "monitor") {
-			continue
-		}
-
-		// PipeWire already puts the complete microphone mix on each channel.
-		// Connect only one virtual output per speaker to avoid doubling it.
-		var output string
-		switch p.Channel {
-		case "FL", "RL":
-			output = "Karaoke_Output:capture_FL"
-		case "FR", "RR":
-			output = "Karaoke_Output:capture_FR"
-		default:
-			log.Warn("Unknown channel", "channel", p.Channel)
-			continue
-		}
-
-		fullName := fmt.Sprintf("%v:%v", sink.Name, p.Name)
-
-		err = pwLink(output, fullName)
-		if err != nil {
-			return err
-		}
-
-		linked = true
-	}
-
-	if !linked {
-		return errors.New("no known channel to link to for sink")
-	}
-
-	// Setting the volume of the source is safe as its only used for
-	// the karaoke 0.8 to prevent saturation
-	SetVolume(source, 0.8)
 
 	return nil
 }

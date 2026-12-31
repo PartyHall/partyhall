@@ -28,6 +28,8 @@ type PwLink struct {
 	ID           int `json:"id"`
 	InputNodeId  int `json:"input_node_id"`
 	OutputNodeId int `json:"output_node_id"`
+	InputPortId  int `json:"input_port_id"`
+	OutputPortId int `json:"output_port_id"`
 }
 
 func (l PwLink) String() string {

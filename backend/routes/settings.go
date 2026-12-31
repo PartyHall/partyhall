@@ -480,18 +480,7 @@ func (h RoutesSettings) setAudioDevices(c *gin.Context) {
 		return
 	}
 
-	err := os_mgmt.SetDefaultDevices(req.SourceId, req.SinkId)
-	if err != nil {
-		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
-			"err": err.Error(),
-		}))
-
-		return
-	}
-
-	// Note that the links will not be updated in the response
-	// but we don't care, the font do not have to use them
-	devices, err := os_mgmt.GetDevices()
+	devices, err := os_mgmt.SetAudioDevices(req.SourceId, req.SinkId)
 	if err != nil {
 		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
 			"err": err.Error(),
@@ -501,15 +490,6 @@ func (h RoutesSettings) setAudioDevices(c *gin.Context) {
 	}
 
 	mercure_client.CLIENT.SendAudioDevices(devices)
-
-	err = os_mgmt.LinkDevice(devices.DefaultSource, devices.DefaultSink)
-	if err != nil {
-		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
-			"err": err.Error(),
-		}))
-
-		return
-	}
 
 	c.JSON(200, devices)
 }

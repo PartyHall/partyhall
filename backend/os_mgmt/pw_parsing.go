@@ -15,15 +15,19 @@ func parseLink(obj models.PipeWireObject) (*models.PwLink, error) {
 
 	inputNodeID, ok1 := props["link.input.node"].(float64)
 	outputNodeID, ok2 := props["link.output.node"].(float64)
+	inputPortID, ok3 := props["link.input.port"].(float64)
+	outputPortID, ok4 := props["link.output.port"].(float64)
 
-	if !ok1 || !ok2 {
-		return nil, fmt.Errorf("link node IDs not found")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return nil, fmt.Errorf("link node or port IDs not found")
 	}
 
 	return &models.PwLink{
 		ID:           obj.ID,
 		InputNodeId:  int(inputNodeID),
 		OutputNodeId: int(outputNodeID),
+		InputPortId:  int(inputPortID),
+		OutputPortId: int(outputPortID),
 	}, nil
 }
 
@@ -83,7 +87,7 @@ func findPortsByNode(objects []models.PipeWireObject) map[int][]models.PwPort {
 }
 
 func findLinks(objects []models.PipeWireObject, karaokeSinkDevice, karaokeSourceDevice int) []models.PwLink {
-	var links []models.PwLink
+	links := []models.PwLink{}
 
 	for _, obj := range objects {
 		props := obj.Info.Props

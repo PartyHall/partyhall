@@ -291,20 +291,35 @@ func SetAudioDevices(sourceID, sinkID int) (*models.PwDevices, error) {
 		return nil, err
 	}
 
+	previousSource := *source
+	sourceVolumeChanged := false
+	rollback := func(cause error) error {
+		var volumeErr error
+		if sourceVolumeChanged {
+			volumeErr = restoreVolume(previousSource)
+		}
+
+		return errors.Join(cause, volumeErr, restoreAudioDefaults(defaults), rollbackLinks())
+	}
+
 	for _, id := range []int{sourceID, sinkID} {
 		err = pwCommand("wpctl", "set-default", strconv.Itoa(id))
 		if err != nil {
-			return nil, errors.Join(err, restoreAudioDefaults(defaults), rollbackLinks())
+			return nil, rollback(err)
 		}
+	}
+
+	// Hardware input stays at unity gain; user volume belongs to Karaoke_Input.
+	sourceVolumeChanged = true
+	err = setVolume(source, 1.0)
+	if err != nil {
+		return nil, rollback(err)
 	}
 
 	devices, err := getDevices()
 	if err != nil {
-		return nil, errors.Join(err, restoreAudioDefaults(defaults), rollbackLinks())
+		return nil, rollback(err)
 	}
-
-	// Preserve the existing microphone-volume behavior until it is reviewed.
-	setVolume(source, 0.8)
 
 	return devices, nil
 }
@@ -334,13 +349,17 @@ func LinkDevice(source, sink *models.PwDevice) error {
 	if err != nil {
 		return err
 	}
-	_, err = replaceKaraokeLinks(devices.Links, connections)
+	rollbackLinks, err := replaceKaraokeLinks(devices.Links, connections)
 	if err != nil {
 		return err
 	}
 
 	if source != nil && sink != nil {
-		setVolume(source, 0.8)
+		previousSource := *source
+		err = setVolume(source, 1.0)
+		if err != nil {
+			return errors.Join(err, restoreVolume(previousSource), rollbackLinks())
+		}
 	}
 
 	return nil

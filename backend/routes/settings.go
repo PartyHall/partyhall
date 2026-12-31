@@ -496,7 +496,7 @@ func (h RoutesSettings) setAudioDevices(c *gin.Context) {
 
 func (h RoutesSettings) setAudioDeviceVolume(c *gin.Context) {
 	var req struct {
-		Volume int `json:"volume"`
+		Volume int `json:"volume" binding:"gte=0,lte=100"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -516,38 +516,7 @@ func (h RoutesSettings) setAudioDeviceVolume(c *gin.Context) {
 		return
 	}
 
-	devices, err := os_mgmt.GetDevices()
-	if err != nil {
-		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
-			"err": err.Error(),
-		}))
-
-		return
-	}
-
-	var device *models.PwDevice = nil
-	if devices.DefaultSink != nil && deviceId == devices.DefaultSink.ID {
-		device = devices.DefaultSink
-	} else if deviceId == devices.KaraokeSink.ID {
-		device = &devices.KaraokeSink
-	} else {
-		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
-			"err": "The requested device is not set as default",
-		}))
-
-		return
-	}
-
-	err = os_mgmt.SetVolume(device, float64(req.Volume)/100)
-	if err != nil {
-		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
-			"err": err.Error(),
-		}))
-
-		return
-	}
-
-	devices, err = os_mgmt.GetDevices()
+	devices, err := os_mgmt.SetAudioDeviceVolume(deviceId, req.Volume)
 	if err != nil {
 		c.Render(http.StatusBadRequest, api_errors.BAD_REQUEST.WithExtra(map[string]any{
 			"err": err.Error(),

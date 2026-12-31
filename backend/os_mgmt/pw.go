@@ -57,7 +57,7 @@ func GetVolume(d *models.PwDevice) error {
 	}
 
 	volumeStr := strings.TrimSpace(string(output))
-	parts := strings.Split(volumeStr, " ")
+	parts := strings.Fields(volumeStr)
 	if len(parts) < 2 {
 		return fmt.Errorf("unexpected volume format: %s", volumeStr)
 	}
@@ -200,23 +200,93 @@ func SetVolume(d *models.PwDevice, vol float64) error {
 	pipewireMu.Lock()
 	defer pipewireMu.Unlock()
 
-	return setVolume(d, vol)
+	previous := *d
+	err := GetVolume(&previous)
+	if err != nil {
+		return err
+	}
+
+	err = setVolume(d, vol)
+	if err != nil {
+		return errors.Join(err, restoreVolume(previous))
+	}
+	err = GetVolume(d)
+	if err != nil {
+		return errors.Join(err, restoreVolume(previous))
+	}
+
+	return nil
 }
 
 func setVolume(d *models.PwDevice, vol float64) error {
-	cmd := exec.Command(
+	id := strconv.Itoa(d.ID)
+	err := pwCommand(
 		"wpctl",
 		"set-volume",
-		fmt.Sprintf("%v", d.ID),
-		fmt.Sprintf("%v", vol),
+		id,
+		strconv.FormatFloat(vol, 'f', -1, 64),
 	)
-
-	err := cmd.Run()
 	if err != nil {
 		return err
 	}
 
 	d.Volume = vol
 
+	// Set the requested level before unmuting, including when that level is zero.
+	err = pwCommand("wpctl", "set-mute", id, "0")
+	if err != nil {
+		return err
+	}
+
 	return nil
+}
+
+func restoreVolume(previous models.PwDevice) error {
+	id := strconv.Itoa(previous.ID)
+	volumeErr := pwCommand("wpctl", "set-volume", id, strconv.FormatFloat(previous.Volume, 'f', -1, 64))
+	// Never restore a muted state, even if restoring the volume fails.
+	unmuteErr := pwCommand("wpctl", "set-mute", id, "0")
+
+	err := errors.Join(volumeErr, unmuteErr)
+	if err != nil {
+		return fmt.Errorf("failed to restore volume or unmute device %d: %w", previous.ID, err)
+	}
+
+	return nil
+}
+
+func SetAudioDeviceVolume(deviceID, volume int) (*models.PwDevices, error) {
+	pipewireMu.Lock()
+	defer pipewireMu.Unlock()
+
+	if volume < 0 || volume > 100 {
+		return nil, errors.New("audio volume must be between 0 and 100")
+	}
+
+	devices, err := getDevices()
+	if err != nil {
+		return nil, err
+	}
+
+	var device *models.PwDevice
+	if devices.DefaultSink != nil && devices.DefaultSink.ID == deviceID {
+		device = devices.DefaultSink
+	} else if devices.KaraokeSink.ID == deviceID {
+		device = &devices.KaraokeSink
+	} else {
+		return nil, errors.New("the requested device is not the default output or karaoke input")
+	}
+
+	previous := *device
+	err = setVolume(device, float64(volume)/100)
+	if err != nil {
+		return nil, errors.Join(err, restoreVolume(previous))
+	}
+
+	devices, err = getDevices()
+	if err != nil {
+		return nil, errors.Join(err, restoreVolume(previous))
+	}
+
+	return devices, nil
 }

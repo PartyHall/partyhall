@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -25,14 +24,12 @@ import (
 	"github.com/partyhall/partyhall/models"
 )
 
-var KNOWN_CHANNELS = []string{"FR", "FL", "RR", "RL"}
-
 /**
  * The Pipewire module relies on a specially
  * crafted Pipewire config that creates a virtual
  * device that does the following:
- * - Loopback the microphone input to the output
- * - Go through multiple filters (noise reduction, amplifier, compressor, ...)
+ * - Mix the microphone inputs and limit the mix
+ * - Send the same processed mix to both output channels
  * The go code should only link the device to this virtual one properly
  * And everything will be handled by Pipewire / Wireplumber
  */
@@ -281,26 +278,22 @@ func LinkDevice(source, sink *models.PwDevice) error {
 			continue
 		}
 
-		if !slices.Contains(KNOWN_CHANNELS, p.Channel) {
+		// PipeWire already puts the complete microphone mix on each channel.
+		// Connect only one virtual output per speaker to avoid doubling it.
+		var output string
+		switch p.Channel {
+		case "FL", "RL":
+			output = "Karaoke_Output:capture_FL"
+		case "FR", "RR":
+			output = "Karaoke_Output:capture_FR"
+		default:
 			log.Warn("Unknown channel", "channel", p.Channel)
 			continue
 		}
 
 		fullName := fmt.Sprintf("%v:%v", sink.Name, p.Name)
 
-		// We link to both LEFT & RIGHT channels
-		// So that the sound comes from both speakers
-		// Because soundcards like the EVO4 have a single device
-		// That has MIC1 on left and MIC2 on right
-		// Not an audio engineer so not sure if thats the same for
-		// every usb interfaces
-
-		err = pwLink("Karaoke_Output:capture_FL", fullName)
-		if err != nil {
-			return err
-		}
-
-		err = pwLink("Karaoke_Output:capture_FR", fullName)
+		err = pwLink(output, fullName)
 		if err != nil {
 			return err
 		}

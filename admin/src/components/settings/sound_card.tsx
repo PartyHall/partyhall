@@ -26,7 +26,7 @@ export default function SoundCard({ mercureDevices }: { mercureDevices: AudioDev
     const updateSource = async (sourceId: number) => {
         await api.settings.setAudioDevices(sourceId, sinkId);
 
-        setSourceId(sinkId);
+        setSourceId(sourceId);
     };
 
     useAsyncEffect(async () => {
